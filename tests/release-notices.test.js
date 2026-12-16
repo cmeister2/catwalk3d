@@ -135,8 +135,8 @@ test('combined licenses, IJG acknowledgment and MPL source availability survive 
 test('notice versions require unambiguous published packages from the release lockfile', () => {
   const registry = 'registry+https://github.com/rust-lang/crates.io-index';
   const packageBlock = (name, version) => `[[package]]\nname = "${name}"\nversion = "${version}"\nsource = "${registry}"\n`;
-  const lockfile = `version = 4\n${packageBlock('acadrust', '0.6.4')}\n${packageBlock('openusd-schemas', '0.8.0')}`;
-  assert.deepEqual(lockedNoticeVersions(lockfile), { acadrust: '0.6.4', 'openusd-schemas': '0.8.0' });
+  const lockfile = `version = 4\n${packageBlock('acadrust', '0.6.4')}\n${packageBlock('openusd-schemas', '0.9.0')}`;
+  assert.deepEqual(lockedNoticeVersions(lockfile), { acadrust: '0.6.4', 'openusd-schemas': '0.9.0' });
   assert.throws(() => lockedNoticeVersions(packageBlock('acadrust', '0.6.4')), /one resolved/);
   assert.throws(() => lockedNoticeVersions(`${lockfile}\n${packageBlock('acadrust', '0.6.3')}`), /one resolved/);
   assert.throws(() => lockedNoticeVersions(lockfile.replace(registry, 'git+https://example.invalid/source')), /published/);
@@ -144,17 +144,17 @@ test('notice versions require unambiguous published packages from the release lo
 });
 
 test('schema notice sources bind the published version to both original files', () => {
-  const sources = schemaNoticeSources('0.8.0');
+  const sources = schemaNoticeSources('0.9.0');
   assert.deepEqual(sources.map((source) => source.path), ['third-party/LICENSE', 'third-party/NOTICE.txt']);
   assert.equal(sources[0].sha256, 'ce5cb334bff4a1c576be24069eec3e49ff6eeba1ccccc45c33607655d347ae75');
   assert.equal(sources[1].sha256, '2949534cb3ef969acbaf52342aabea7adff97e1e0d09e44b5538c3a54625155b');
   for (const source of sources) {
     assert.equal(source.url,
-      `https://raw.githubusercontent.com/mxpv/openusd/9c007a00fd2ca243a7b6812dd0bf34eca01ee878/crates/openusd-schemas/${source.path}`);
+      `https://raw.githubusercontent.com/mxpv/openusd/080fe5c000e950acba0d868399107bc8117ee547/crates/openusd-schemas/${source.path}`);
   }
-  assert.throws(() => schemaNoticeSources('0.8.1'), /verified original/);
-  assert.throws(() => appendSchemaNotices('<html></html>', '0.8.0', []), /complete original/);
-  assert.throws(() => appendSchemaNotices('<html></html>', '0.8.0', [Buffer.from('license'), Buffer.from('notice')]), /checksum/);
+  assert.throws(() => schemaNoticeSources('0.9.1'), /verified original/);
+  assert.throws(() => appendSchemaNotices('<html></html>', '0.9.0', []), /complete original/);
+  assert.throws(() => appendSchemaNotices('<html></html>', '0.9.0', [Buffer.from('license'), Buffer.from('notice')]), /checksum/);
 });
 
 test('complete notice text preserves markup, Unicode and authored line endings after checksum verification', () => {

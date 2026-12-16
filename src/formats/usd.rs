@@ -9,6 +9,7 @@ use openusd::{
     ar::{self, Resolver},
     gf, sdf,
     usd::{self, Prim, SchemaBase},
+    vt,
 };
 use openusd_schemas::{
     geom::{ImageableSchema, XformableExt, XformableSchema},
@@ -346,11 +347,13 @@ pub(super) fn load(path: &Path) -> Result<Scene> {
             prototypes.extend(
                 prim.relationship("prototypes")
                     .targets()
-                    .map_err(|e| e.to_string())?,
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|target| target.as_str().to_owned()),
             );
         }
     }
-    let mut states: HashMap<sdf::Path, State> = HashMap::new();
+    let mut states: HashMap<String, State> = HashMap::new();
     let mut scene = Scene::default();
     let mut nurbs_budget = nurbs::Budget::default();
     let mut output_capacity = nurbs::OutputCapacity::default();
@@ -359,7 +362,7 @@ pub(super) fn load(path: &Path) -> Result<Scene> {
         let view = View(prim.clone());
         let parent = path
             .parent()
-            .and_then(|p| states.get(&p))
+            .and_then(|p| states.get(p.as_str()))
             .cloned()
             .unwrap_or(State {
                 world: Transform::IDENTITY,
@@ -367,7 +370,7 @@ pub(super) fn load(path: &Path) -> Result<Scene> {
                 purpose: "default".into(),
             });
         validate_ops(&view, time)?;
-        let local = matrix(view.local_transformation(time).map_err(|e| e.to_string())?)?;
+        let local = matrix(view.local_transform(time).map_err(|e| e.to_string())?)?;
         let world = if view.resets_xform_stack().map_err(|e| e.to_string())? {
             local
         } else {
@@ -377,14 +380,14 @@ pub(super) fn load(path: &Path) -> Result<Scene> {
             parent.hidden || token(&prim, "visibility", time)?.as_deref() == Some("invisible");
         let purpose = token(&prim, "purpose", time)?.unwrap_or(parent.purpose);
         states.insert(
-            path.clone(),
+            path.as_str().to_owned(),
             State {
                 world,
                 hidden,
                 purpose: purpose.clone(),
             },
         );
-        if hidden || purpose == "guide" || prototypes.iter().any(|p| under(&path, p)) {
+        if hidden || purpose == "guide" || prototypes.iter().any(|p| under(path.as_str(), p)) {
             continue;
         }
         let kind = prim
@@ -423,12 +426,8 @@ pub(super) fn load(path: &Path) -> Result<Scene> {
 }
 
 /// Whether a prim path equals or descends from another prim path.
-fn under(path: &sdf::Path, root: &sdf::Path) -> bool {
-    path == root
-        || path
-            .as_str()
-            .strip_prefix(root.as_str())
-            .is_some_and(|s| s.starts_with('/'))
+fn under(path: &str, root: &str) -> bool {
+    path == root || path.strip_prefix(root).is_some_and(|s| s.starts_with('/'))
 }
 /// Enforce the aggregate expanded point, line and triangle budget.
 fn geometry_limit(scene: &Scene) -> Result<()> {
@@ -479,7 +478,7 @@ fn append_geometry(
 }
 
 /// Read an optional authored attribute value at the selected time.
-fn value(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Option<sdf::Value>> {
+fn value(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Option<vt::Value>> {
     let attribute = prim.attribute(attr);
     // Schema defaults are not authored opinions. Keep the loader's own
     // inheritance and omitted-value policies when the registry supplies one.
@@ -487,7 +486,7 @@ fn value(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Option<sdf::Val
         return Ok(None);
     }
     attribute
-        .get_at::<sdf::Value>(time)
+        .get_at::<vt::Value>(time)
         .map_err(|e| e.to_string().into())
 }
 /// Read an optional attribute value and require a string-like token.
@@ -515,12 +514,12 @@ fn number(prim: &Prim, attr: &str, default: f64, time: usd::TimeCode) -> Result<
 fn vectors(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Vec<Vec3>> {
     let vectors = match value(prim, attr, time)? {
         None => Vec::new(),
-        Some(sdf::Value::Vec3fVec(v)) => v
+        Some(vt::Value::Vec3fVec(v)) => v
             .into_iter()
             .map(|v| Vec3::new(v.x.into(), v.y.into(), v.z.into()))
             .collect(),
-        Some(sdf::Value::Vec3dVec(v)) => v.into_iter().map(|v| Vec3::new(v.x, v.y, v.z)).collect(),
-        Some(sdf::Value::Vec3hVec(v)) => v
+        Some(vt::Value::Vec3dVec(v)) => v.into_iter().map(|v| Vec3::new(v.x, v.y, v.z)).collect(),
+        Some(vt::Value::Vec3hVec(v)) => v
             .into_iter()
             .map(|v| Vec3::new(v.x.to_f64(), v.y.to_f64(), v.z.to_f64()))
             .collect(),
@@ -535,7 +534,7 @@ fn vectors(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Vec<Vec3>> {
 fn ints(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Vec<i32>> {
     match value(prim, attr, time)? {
         None => Ok(Vec::new()),
-        Some(sdf::Value::IntVec(v)) if v.len() <= MAX_ELEMENTS => Ok(v),
+        Some(vt::Value::IntVec(v)) if v.len() <= MAX_ELEMENTS => Ok(v),
         _ => Err(format!("USD {attr} must be a bounded int array").into()),
     }
 }
@@ -544,7 +543,7 @@ fn ints(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Vec<i32>> {
     clippy::float_cmp,
     reason = "USD affine matrix row entries require exact protocol constants."
 )]
-fn matrix(m: gf::Matrix4d) -> Result<Transform> {
+fn matrix(m: gf::Mat4d) -> Result<Transform> {
     if m.0.iter().any(|n| !n.is_finite())
         || [3, 7, 11].iter().any(|&i| m.0[i] != 0.)
         || m.0[15] != 1.
@@ -576,18 +575,18 @@ fn validate_ops(view: &View, time: usd::TimeCode) -> Result<()> {
             "translate" | "scale" | "rotateXYZ" | "rotateXZY" | "rotateYXZ" | "rotateYZX"
             | "rotateZXY" | "rotateZYX" => matches!(
                 raw,
-                sdf::Value::Vec3h(_) | sdf::Value::Vec3f(_) | sdf::Value::Vec3d(_)
+                vt::Value::Vec3h(_) | vt::Value::Vec3f(_) | vt::Value::Vec3d(_)
             ),
             "translateX" | "translateY" | "translateZ" | "scaleX" | "scaleY" | "scaleZ"
             | "rotateX" | "rotateY" | "rotateZ" => matches!(
                 raw,
-                sdf::Value::Half(_) | sdf::Value::Float(_) | sdf::Value::Double(_)
+                vt::Value::Half(_) | vt::Value::Float(_) | vt::Value::Double(_)
             ),
             "orient" => matches!(
                 raw,
-                sdf::Value::Quath(_) | sdf::Value::Quatf(_) | sdf::Value::Quatd(_)
+                vt::Value::Quath(_) | vt::Value::Quatf(_) | vt::Value::Quatd(_)
             ),
-            "transform" => matches!(raw, sdf::Value::Matrix4d(_)),
+            "transform" => matches!(raw, vt::Value::Matrix4d(_)),
             _ => return Err(format!("unsupported USD transform operation {op}").into()),
         };
         if !valid {
@@ -623,7 +622,7 @@ fn rgb(v: Vec3) -> [u8; 3] {
 /// Returns an error for failed material-property composition or terminal resolution.
 fn surface_terminal(material: &shade::Material) -> Result<Option<shade::ResolvedTerminal>> {
     if let Some(terminal) = material
-        .compute_surface_source(&[])
+        .surface_source(&[])
         .map_err(|error| error.to_string())?
     {
         return Ok(Some(terminal));
@@ -644,7 +643,7 @@ fn surface_terminal(material: &shade::Material) -> Result<Option<shade::Resolved
     contexts.sort();
     for context in contexts {
         if let Some(terminal) = material
-            .compute_surface_source(&[&context])
+            .surface_source(&[&context])
             .map_err(|error| error.to_string())?
         {
             return Ok(Some(terminal));
@@ -660,8 +659,9 @@ fn material(prim: &Prim, time: usd::TimeCode) -> Result<Option<[u8; 3]>> {
         shade::MaterialBindingAPI::get(stage, prim.path().clone()).map_err(|e| e.to_string())?
     {
         binding
-            .compute_bound_material("preview")
+            .resolve_binding("preview", true, &mut shade::BindingCache::default())
             .map_err(|e| e.to_string())?
+            .map(|binding| binding.material_path().clone())
     } else {
         None
     };
@@ -682,10 +682,10 @@ fn material(prim: &Prim, time: usd::TimeCode) -> Result<Option<[u8; 3]>> {
                     let strength = stage
                         .attribute(rel.path().clone())
                         .map_err(|e| e.to_string())?
-                        .get_metadata::<sdf::Value>("bindMaterialAs")
+                        .metadata::<vt::Value>("bindMaterialAs")
                         .map_err(|e| e.to_string())?;
                     if bound.is_none()
-                        || strength.as_ref().and_then(sdf::Value::as_str)
+                        || strength.as_ref().and_then(vt::Value::as_str)
                             == Some("strongerThanDescendants")
                     {
                         bound = Some(target.clone());
@@ -714,7 +714,13 @@ fn material(prim: &Prim, time: usd::TimeCode) -> Result<Option<[u8; 3]>> {
     else {
         return Ok(None);
     };
-    if shader.id().map_err(|e| e.to_string())?.as_deref() != Some("UsdPreviewSurface") {
+    if shader
+        .node_def()
+        .shader_id()
+        .map_err(|e| e.to_string())?
+        .as_deref()
+        != Some("UsdPreviewSurface")
+    {
         return Ok(None);
     }
     let color = value(shader.prim(), "inputs:diffuseColor", time)?
@@ -751,11 +757,11 @@ impl Colors {
                 if value(&candidate, "primvars:displayColor", time)?.is_some() {
                     let interpolation = candidate
                         .attribute("primvars:displayColor")
-                        .get_metadata::<sdf::Value>("interpolation")
+                        .metadata::<vt::Value>("interpolation")
                         .map_err(|e| e.to_string())?;
                     if interpolation
                         .as_ref()
-                        .and_then(sdf::Value::as_str)
+                        .and_then(vt::Value::as_str)
                         .unwrap_or("constant")
                         == "constant"
                     {
@@ -770,7 +776,7 @@ impl Colors {
         let indices = ints(&owner, "primvars:displayColor:indices", time)?;
         let interpolation = owner
             .attribute("primvars:displayColor")
-            .get_metadata::<sdf::Value>("interpolation")
+            .metadata::<vt::Value>("interpolation")
             .map_err(|e| e.to_string())?
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_else(|| "constant".into());
@@ -1090,7 +1096,7 @@ fn curves(
 fn long_ints(prim: &Prim, attr: &str, time: usd::TimeCode) -> Result<Vec<i64>> {
     match value(prim, attr, time)? {
         None => Ok(Vec::new()),
-        Some(sdf::Value::Int64Vec(v)) if v.len() <= MAX_ELEMENTS => Ok(v),
+        Some(vt::Value::Int64Vec(v)) if v.len() <= MAX_ELEMENTS => Ok(v),
         _ => Err(format!("USD {attr} must be a bounded int64 array").into()),
     }
 }
@@ -1105,12 +1111,12 @@ fn prototype_scene(
     let mut paths = Vec::new();
     stage
         .traverse(usd::PrimPredicate::DEFAULT_PROXIES, |p| {
-            if under(p, root) && paths.len() < MAX_PRIMS {
+            if under(p.as_str(), root.as_str()) && paths.len() < MAX_PRIMS {
                 paths.push(p.clone());
             }
         })
         .map_err(|e| e.to_string())?;
-    let mut states = HashMap::<sdf::Path, State>::new();
+    let mut states = HashMap::<String, State>::new();
     let mut scene = Scene::default();
     let mut output_capacity = nurbs::OutputCapacity::default();
     for path in paths {
@@ -1118,7 +1124,7 @@ fn prototype_scene(
         let view = View(prim.clone());
         let parent = path
             .parent()
-            .and_then(|p| states.get(&p))
+            .and_then(|p| states.get(p.as_str()))
             .cloned()
             .unwrap_or(State {
                 world: Transform::IDENTITY,
@@ -1126,7 +1132,7 @@ fn prototype_scene(
                 purpose: "default".into(),
             });
         validate_ops(&view, time)?;
-        let local = matrix(view.local_transformation(time).map_err(|e| e.to_string())?)?;
+        let local = matrix(view.local_transform(time).map_err(|e| e.to_string())?)?;
         let world = if view.resets_xform_stack().map_err(|e| e.to_string())? {
             local
         } else {
@@ -1136,7 +1142,7 @@ fn prototype_scene(
             parent.hidden || token(&prim, "visibility", time)?.as_deref() == Some("invisible");
         let purpose = token(&prim, "purpose", time)?.unwrap_or(parent.purpose);
         states.insert(
-            path,
+            path.as_str().to_owned(),
             State {
                 world,
                 hidden,
@@ -1187,7 +1193,10 @@ fn instancer(
     if targets.is_empty() || targets.len() > 1024 {
         return Err("USD point instancer needs 1..1024 prototypes".into());
     }
-    if targets.iter().any(|p| under(prim.path(), p)) {
+    if targets
+        .iter()
+        .any(|p| under(prim.path().as_str(), p.as_str()))
+    {
         return Err("cyclic USD point instancer prototypes".into());
     }
     let indices = ints(prim, "protoIndices", time)?;
@@ -1196,13 +1205,13 @@ fn instancer(
     let orientations = value(prim, "orientationsf", time)?.or(value(prim, "orientations", time)?);
     let orientations = match orientations {
         None => Vec::new(),
-        Some(sdf::Value::QuatfVec(v)) => v
+        Some(vt::Value::QuatfVec(v)) => v
             .into_iter()
-            .map(|v| sdf::Value::Quatf(v).cast::<[f64; 4]>())
+            .map(|v| vt::Value::Quatf(v).cast::<[f64; 4]>())
             .collect::<std::result::Result<Vec<_>, _>>()?,
-        Some(sdf::Value::QuathVec(v)) => v
+        Some(vt::Value::QuathVec(v)) => v
             .into_iter()
-            .map(|v| sdf::Value::Quath(v).cast::<[f64; 4]>())
+            .map(|v| vt::Value::Quath(v).cast::<[f64; 4]>())
             .collect::<std::result::Result<Vec<_>, _>>()?,
         _ => return Err("USD point instancer orientations must be quaternion arrays".into()),
     };
@@ -1212,12 +1221,12 @@ fn instancer(
         .stage()
         .attribute(prim.path().clone())
         .map_err(|e| e.to_string())?
-        .get_metadata::<sdf::Value>("inactiveIds")
+        .metadata::<vt::Value>("inactiveIds")
         .map_err(|e| e.to_string())?
     {
         match v {
-            sdf::Value::Int64ListOp(op) if op.explicit => hidden.extend(op.explicit_items),
-            sdf::Value::Int64Vec(v) => hidden.extend(v),
+            vt::Value::Int64ListOp(op) if op.is_explicit() => hidden.extend(op.explicit_items()),
+            vt::Value::Int64Vec(v) => hidden.extend(v),
             _ => {
                 return Err(
                     "USD point instancer inactiveIds requires an explicit int64 list".into(),
@@ -1285,7 +1294,7 @@ fn instancer(
         ]);
         let transform = world
             .then(translate)
-            .then(matrix(gf::Matrix4d::from_quat(q))?)
+            .then(matrix(gf::Mat4d::from_quat(q))?)
             .then(scale);
         let color = colors.at(i, i, i)?.map(rgb).or(colors.fallback);
         scene
@@ -1557,7 +1566,7 @@ def Cube "Uncolored" { double size = 2 }
         let child = stage.prim("/Guides/Inherited").unwrap();
         let fallback = child
             .attribute("purpose")
-            .get_at::<sdf::Value>(usd::TimeCode::EARLIEST)
+            .get_at::<vt::Value>(usd::TimeCode::EARLIEST)
             .unwrap()
             .unwrap();
         assert_eq!(fallback.as_str(), Some("default"));
