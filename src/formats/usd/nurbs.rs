@@ -17,8 +17,8 @@ use crate::{
     scene::{Line, Point, Scene, Triangle, Vec3},
 };
 use openusd::{
-    sdf,
     usd::{self, Prim},
+    vt,
 };
 
 /// Exact rational polynomial extraction, cancellation and denominator certification.
@@ -337,7 +337,7 @@ fn span_alpha(knots: [f64; 2], first: f64, length: f64, parameter: f64) -> Optio
 fn doubles(prim: &Prim, name: &str, time: usd::TimeCode) -> Result<Option<Vec<f64>>> {
     match value(prim, name, time)? {
         None => Ok(None),
-        Some(sdf::Value::DoubleVec(values))
+        Some(vt::Value::DoubleVec(values))
             if values.len() <= MAX_ELEMENTS && values.iter().all(|v| v.is_finite()) =>
         {
             Ok(Some(values))
@@ -349,7 +349,7 @@ fn doubles(prim: &Prim, name: &str, time: usd::TimeCode) -> Result<Option<Vec<f6
 /// Read one finite double pair per curve without supplying an invented domain.
 fn ranges(prim: &Prim, time: usd::TimeCode) -> Result<Vec<[f64; 2]>> {
     match value(prim, "ranges", time)? {
-        Some(sdf::Value::Vec2dVec(values))
+        Some(vt::Value::Vec2dVec(values))
             if values.len() <= MAX_ELEMENTS
                 && values.iter().all(|v| v.x.is_finite() && v.y.is_finite()) =>
         {

@@ -19,8 +19,8 @@ export function requiredCargoAbout(workflow) {
 // cargo-about 0.9.2's custom LicenseRef text filter drops matching clarified
 // files (src/generate.rs:158-163), so preserve these verified originals explicitly.
 const schemaNotices = new Map([
-  ['0.8.0', {
-    commit: '9c007a00fd2ca243a7b6812dd0bf34eca01ee878',
+  ['0.9.0', {
+    commit: '080fe5c000e950acba0d868399107bc8117ee547',
     files: [
       {
         path: 'third-party/LICENSE',
