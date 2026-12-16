@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -8,7 +9,11 @@ import config from '../release.config.js';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
-const coreDirectory = dirname(require.resolve('semantic-release'));
+const release = require.resolve('semantic-release');
+// Version 26 moved plugin loading into the core package used by the CLI.
+const coreDirectory = existsSync(join(dirname(release), 'lib/plugins/utils.js'))
+  ? dirname(release)
+  : dirname(createRequire(release).resolve('@semantic-release/core'));
 // Use the installed core's loader: direct imports miss nested-plugin resolution bugs.
 const { loadPlugin } = await import(
   pathToFileURL(join(coreDirectory, 'lib/plugins/utils.js')).href

@@ -6,7 +6,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
-const aboutVersion = 'cargo-about 0.9.2';
+
+/** Match the exact install-action pin, including after a dependency update. */
+export function requiredCargoAbout(workflow) {
+  const pins = [...workflow.matchAll(/^[ \t]+tool: cargo-about@(\d+\.\d+\.\d+)[ \t]*$/gm)];
+  if (pins.length !== 1) throw new Error('Expected one pinned cargo-about version in CI');
+  return `cargo-about ${pins[0][1]}`;
+}
 
 // The handwritten wrapper is MIT; bundled OpenUSD schemas and generated schema
 // code have separate terms.
@@ -224,6 +230,8 @@ export async function generateNotices(output) {
   const versions = lockedNoticeVersions(await readFile(join(repository, 'Cargo.lock'), 'utf8'));
   const schemaSources = schemaNoticeSources(versions['openusd-schemas']);
   const compiler = compilerIdentity(plan, command('rustc', ['-vV']));
+  const workflow = await readFile(join(repository, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const aboutVersion = requiredCargoAbout(workflow);
   if (command('cargo-about', ['--version']) !== aboutVersion) {
     throw new Error(`Notice generation requires ${aboutVersion}`);
   }
