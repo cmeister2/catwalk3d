@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   appendSchemaNotices, bundledMuslVersion, compilerIdentity, fetchMuslCopyright,
-  fetchVerifiedNotice, lockedNoticeVersions, outputDirectory, renderVerifiedNotice,
+  fetchVerifiedNotice, lockedNoticeVersions, outputDirectory, renderVerifiedNotice, requiredCargoAbout,
   schemaNoticeSources, sourceBytes, verifyCargoNotices, verifyMuslCopyright,
 } from '../.github/release/notices.mjs';
 
 const rustc = `rustc 1.99.0\nrelease: 1.99.0\ncommit-hash: ${'a'.repeat(40)}\n`;
+
+test('notice generation uses the single exact cargo-about version installed by CI', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.match(requiredCargoAbout(workflow), /^cargo-about \d+\.\d+\.\d+$/);
+  assert.equal(requiredCargoAbout('  tool: cargo-about@0.9.3'), 'cargo-about 0.9.3');
+  assert.throws(() => requiredCargoAbout('  tool: cargo-about@latest'), /pinned/);
+  assert.throws(() => requiredCargoAbout(workflow + '\n  tool: cargo-about@0.9.3'), /pinned/);
+});
 
 test('notice toolchain must match the prepared release compiler', () => {
   assert.deepEqual(compilerIdentity({ schema: 1, rustVersion: '1.99.0' }, rustc), {
