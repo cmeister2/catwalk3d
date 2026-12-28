@@ -452,7 +452,7 @@ dependencies = [
  "hdf5-writer",
  "image",
  "las",
- "lz4_flex",
+ "lz4_flex 1.0.1",
  "ndarray",
  "netcdf-reader",
  "netcdf-writer",
@@ -1220,7 +1220,7 @@ dependencies = [
  "hdf5-core",
  "libc",
  "lru",
- "lz4_flex",
+ "lz4_flex 0.14.2",
  "memmap2",
  "ndarray",
  "parking_lot",
@@ -1575,6 +1575,12 @@ checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 dependencies = [
  "twox-hash",
 ]
+
+[[package]]
+name = "lz4_flex"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3c60ef283d6bf3869b85affecc9245a1ea7ca0c428df9a4e201c2a8bf06d8c"
 
 [[package]]
 name = "lzma-rs"
@@ -2006,7 +2012,7 @@ dependencies = [
  "derive_more 2.1.1",
  "half",
  "logos",
- "lz4_flex",
+ "lz4_flex 0.14.2",
  "num-traits",
  "regex-lite",
  "rustc-hash",
